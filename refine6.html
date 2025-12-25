@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>精准间隙填充 - 领带设计系统 (Preview版)</title>
+    <style>
+        :root {
+            --primary: #00cec9;
+            --accent: #6c5ce7;
+            --dark: #2d3436;
+            --bg: #1e1e1e;
+            --text: #dfe6e9;
+            --panel: #2d2d2d;
+        }
+
+        body {
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* 左侧面板 */
+        .sidebar {
+            width: 360px;
+            background: var(--panel);
+            border-right: 1px solid #444;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+            box-shadow: 4px 0 20px rgba(0,0,0,0.6);
+            z-index: 10;
+        }
+
+        h3 {
+            font-size: 13px;
+            color: var(--primary);
+            border-bottom: 1px solid #444;
+            padding-bottom: 8px;
+            margin: 15px 0 10px 0;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        /* 控件卡片 */
+        .control-group {
+            background: rgba(0,0,0,0.2);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #444;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            margin-bottom: 6px;
+            color: #b2bec3;
+        }
+
+        /* 滑块美化 */
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 4px;
+            background: #555;
+            border-radius: 2px;
+            outline: none;
+            margin-bottom: 10px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: var(--primary);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 0 5px var(--primary);
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.3); background: #fff; }
+
+        /* 按钮样式 */
+        .btn-group { display: flex; gap: 8px; margin-bottom: 10px; }
+        .btn {
+            flex: 1;
+            padding: 8px;
+            background: #444;
+            border: 1px solid #555;
+            color: #ccc;
+            cursor: pointer;
+            border-radius: 4px;
+            font-size: 12px;
+            transition: all 0.2s;
+        }
+        .btn:hover { background: #555; }
+        .btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+        
+        .big-btn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            cursor: pointer;
+            color: white;
+            margin-top: 5px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        .btn-save { background: linear-gradient(135deg, #0984e3, #74b9ff); }
+        .btn-tie { background: linear-gradient(135deg, #6c5ce7, #a29bfe); }
+
+        .upload-label {
+            display: block;
+            text-align: center;
+            padding: 10px;
+            background: rgba(255,255,255,0.05);
+            border: 1px dashed #666;
+            color: #888;
+            font-size: 11px;
+            cursor: pointer;
+            border-radius: 6px;
+            margin-bottom: 8px;
+        }
+        .upload-label:hover { border-color: var(--primary); color: var(--primary); }
+
+        /* 画布区 */
+        .workspace {
+            flex: 1;
+            background-color: #1a1a1a;
+            /* 棋盘格表示透明 */
+            background-image: 
+                linear-gradient(45deg, #222 25%, transparent 25%), 
+                linear-gradient(-45deg, #222 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #222 75%), 
+                linear-gradient(-45deg, transparent 75%, #222 75%);
+            background-size: 20px 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        canvas {
+            box-shadow: 0 0 50px rgba(0,0,0,0.8);
+            background: transparent;
+            max-width: 90%;
+            max-height: 90%;
+        }
+
+        /* 领带模式面板 */
+        #tiePanel {
+            display: none;
+            border: 1px solid var(--accent);
+            background: rgba(108, 92, 231, 0.05);
+        }
+
+        /* 预览弹窗 (Modal) */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(5px);
+        }
+        .modal-content {
+            background: #2d3436;
+            padding: 20px;
+            border-radius: 12px;
+            text-align: center;
+            max-width: 80%;
+            max-height: 90%;
+            border: 1px solid #555;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .modal-img-container {
+            overflow: auto;
+            max-height: 70vh;
+            border: 1px solid #444;
+            background-image: linear-gradient(45deg, #ccc 25%, transparent 25%), linear-gradient(-45deg, #ccc 25%, transparent 25%);
+            background-size: 20px 20px;
+        }
+        .modal-img-container img {
+            max-width: 100%;
+            display: block;
+        }
+        .modal-actions {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+        }
+        .btn-download { background: #00b894; color: white; padding: 10px 30px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        .btn-close { background: #d63031; color: white; padding: 10px 30px; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        
+        .badge {
+            background: #fdcb6e; color: #2d3436; 
+            padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="sidebar">
+    <h2 style="margin:0; color:white;">💠 高级纹样工坊</h2>
+    
+    <h3>1. 图样排布 (原色层)</h3>
+    <div class="control-group">
+        <label class="upload-label">📂 上传图样 A (保留原色) <input type="file" id="file1" hidden></label>
+        <label class="upload-label">📂 上传图样 B (保留原色) <input type="file" id="file2" hidden></label>
+        
+        <div class="row"><span>旋转角度</span> <span id="v-angle">0°</span></div>
+        <input type="range" id="angle" min="0" max="360" value="0">
+
+        <div class="row"><span>图样尺寸</span> <span id="v-tileSize">100</span></div>
+        <input type="range" id="tileSize" min="50" max="250" value="100">
+
+        <div class="row">
+            <span>间距 (Gap) <span class="badge">智能防重叠</span></span> 
+            <span id="v-gap">10</span>
+        </div>
+        <input type="range" id="gap" min="0" max="200" value="10">
+    </div>
+
+    <h3>2. 间隙填充 (填充层)</h3>
+    <div class="control-group">
+        <div class="btn-group">
+            <button class="btn active" onclick="setMode('solid')">纯色</button>
+            <button class="btn" onclick="setMode('stripes')">条纹</button>
+            <button class="btn" onclick="setMode('image')">图片</button>
+        </div>
+
+        <div id="c-solid">
+            <div class="row"><span>缝隙底色</span> <input type="color" id="bgColor" value="#2d3436" style="border:none; height:30px;"></div>
+        </div>
+
+        <div id="c-stripes" style="display:none;">
+            <div class="row"><span>条纹颜色</span> <input type="color" id="strColor" value="#0984e3" style="border:none; height:30px;"></div>
+            <div class="row"><span>粗细</span> <input type="range" id="strWidth" min="2" max="50" value="5"></div>
+            <div class="row"><span>间隙</span> <input type="range" id="strGap" min="5" max="50" value="10"></div>
+            <div class="row"><span>角度</span> <input type="range" id="strAngle" min="-90" max="90" value="45"></div>
+        </div>
+
+        <div id="c-image" style="display:none;">
+            <label class="upload-label">🖼️ 上传填充图片 <input type="file" id="bgFile" hidden></label>
+            <div class="row"><span>纹理缩放</span> <input type="range" id="bgScale" min="0.1" max="3" step="0.1" value="1"></div>
+        </div>
+    </div>
+
+    <h3>3. 应用与输出</h3>
+    <button class="big-btn btn-save" onclick="savePattern()">💾 保存平铺纹理</button>
+    <button class="big-btn btn-tie" id="btnEnterTie" onclick="toggleTie(true)">👔 领带设计模式</button>
+
+    <div class="control-group" id="tiePanel">
+        <div style="color:var(--accent); font-weight:bold; font-size:12px; margin-bottom:5px;">● 领带裁剪中...</div>
+        <div style="font-size:11px; color:#aaa; margin-bottom:10px;">拖动右侧画布调整位置</div>
+        
+        <div class="row"><span>领带宽度</span></div>
+        <input type="range" id="tieW" min="100" max="400" value="180">
+        <div class="row"><span>领带长度</span></div>
+        <input type="range" id="tieH" min="400" max="1000" value="700">
+
+        <div class="btn-group" style="margin-top:10px;">
+            <button class="big-btn btn-tie" style="margin:0; flex:2;" onclick="previewTie()">✂️ 生成预览</button>
+            <button class="big-btn" style="background:#d63031; margin:0; flex:1;" onclick="toggleTie(false)">退出</button>
+        </div>
+    </div>
+</div>
+
+<div class="workspace">
+    <canvas id="canvas"></canvas>
+</div>
+
+<div class="modal-overlay" id="previewModal">
+    <div class="modal-content">
+        <h3 style="margin:0; border:none; color:white;">设计预览</h3>
+        <div class="modal-img-container">
+            <img id="previewImg" src="" alt="Tie Preview">
+        </div>
+        <div class="modal-actions">
+            <button class="btn-download" onclick="downloadPreview()">⬇️ 下载图片</button>
+            <button class="btn-close" onclick="closePreview()">❌ 关闭</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+const state = {
+    // 核心资源
+    img1: new Image(),
+    img2: new Image(),
+    bgTex: new Image(),
+    
+    // 图样参数
+    angle: 0,
+    tileSize: 100,
+    gap: 10,
+    rows: 15,
+    cols: 15,
+    cvsSize: 1200,
+
+    // 填充参数
+    bgMode: 'solid',
+    bgColor: '#2d3436',
+    strColor: '#0984e3',
+    strWidth: 5,
+    strGap: 10,
+    strAngle: 45,
+    bgScale: 1.0,
+
+    // 领带参数
+    isTie: false,
+    tieW: 180,
+    tieH: 700,
+    tieX: 0,
+    tieY: 0,
+    dragging: false
+};
+
+// 默认占位图 (SVG Base64)
+state.img1.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23636e72'/%3E%3Crect x='20' y='20' width='60' height='60' fill='none' stroke='white' stroke-width='5'/%3E%3C/svg%3E";
+state.img2.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23b2bec3'/%3E%3Ccircle cx='50' cy='50' r='30' fill='%232d3436'/%3E%3C/svg%3E";
+
+// ================= 核心渲染引擎 =================
+
+function draw() {
+    canvas.width = state.cvsSize;
+    canvas.height = state.cvsSize;
+
+    // 1. 绘制主图样 (Layer 1: Top)
+    // 使用 'source-over'，这就是您要的“原色保留”
+    // 图样是什么样，画出来就是什么样，不掺杂任何背景色
+    ctx.globalCompositeOperation = 'source-over';
+    drawTiles(ctx);
+
+    // 2. 绘制间隙填充 (Layer 0: Bottom)
+    // 使用 'destination-over'，这是实现“只填缝隙”的关键
+    // 它会将条纹画在所有已有像素的【后面】
+    // 结果：如果位置已经被图样占了，条纹就看不见；如果没占，条纹就显现。
+    ctx.globalCompositeOperation = 'destination-over';
+    drawGapFill(ctx);
+
+    // 3. 绘制领带预览框 (Overlay)
+    // 恢复正常模式，画在最上层
+    ctx.globalCompositeOperation = 'source-over';
+    if(state.isTie) drawTieOverlay(ctx);
+}
+
+function drawTiles(ctx) {
+    const step = state.tileSize + state.gap;
+    const totalW = step * state.cols - state.gap;
+    const totalH = step * state.rows - state.gap;
+    const startX = (canvas.width - totalW) / 2;
+    const startY = (canvas.height - totalH) / 2;
+
+    for(let r=0; r<state.rows; r++) {
+        for(let c=0; c<state.cols; c++) {
+            const cx = startX + c * step + state.tileSize/2;
+            const cy = startY + r * step + state.tileSize/2;
+            const img = ((r+c)%2 === 0) ? state.img1 : state.img2;
+
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(state.angle * Math.PI / 180);
+            ctx.drawImage(img, -state.tileSize/2, -state.tileSize/2, state.tileSize, state.tileSize);
+            ctx.restore();
+        }
+    }
+}
+
+function drawGapFill(ctx) {
+    // 准备填充图案
+    let pattern;
+    
+    // 纯色模式
+    if(state.bgMode === 'solid') {
+        ctx.fillStyle = state.bgColor;
+        ctx.fillRect(0,0,canvas.width, canvas.height);
+        return;
+    }
+
+    const pCvs = document.createElement('canvas');
+    const pCtx = pCvs.getContext('2d');
+
+    // 条纹模式
+    if(state.bgMode === 'stripes') {
+        const size = (state.strWidth + state.strGap) * 4; 
+        pCvs.width = size;
+        pCvs.height = size;
+        
+        // 注意：这里我们只画条纹，保持背景透明！
+        // 这样条纹之间就是空的，如果您希望条纹之间有底色，可以在这里加 fillRect
+        pCtx.fillStyle = state.strColor;
+        
+        pCtx.translate(size/2, size/2);
+        pCtx.rotate(state.strAngle * Math.PI / 180);
+        pCtx.translate(-size/2, -size/2);
+        
+        const diag = Math.sqrt(size*size*2);
+        for(let i = -diag; i < diag; i += (state.strWidth + state.strGap)) {
+            pCtx.fillRect(i, -diag, state.strWidth, diag*2);
+        }
+        pattern = ctx.createPattern(pCvs, 'repeat');
+    }
+    // 图片模式
+    else if (state.bgMode === 'image' && state.bgTex.src) {
+        const w = state.bgTex.width * state.bgScale;
+        const h = state.bgTex.height * state.bgScale;
+        if(w > 0) {
+            pCvs.width = w;
+            pCvs.height = h;
+            pCtx.drawImage(state.bgTex, 0, 0, w, h);
+            pattern = ctx.createPattern(pCvs, 'repeat');
+        }
+    }
+
+    // 填充
+    if(pattern) {
+        ctx.fillStyle = pattern;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+}
+
+// ================= 领带生成与预览 =================
+
+function tiePath(ctx, cx, cy, w, h) {
+    const knotH = w * 0.35;
+    ctx.beginPath();
+    // 领结
+    ctx.moveTo(cx - w*0.2, cy - h/2);
+    ctx.lineTo(cx + w*0.2, cy - h/2);
+    ctx.lineTo(cx + w*0.15, cy - h/2 + knotH);
+    ctx.quadraticCurveTo(cx, cy - h/2 + knotH + 5, cx - w*0.15, cy - h/2 + knotH);
+    // 领身
+    ctx.moveTo(cx - w*0.15, cy - h/2 + knotH);
+    ctx.quadraticCurveTo(cx - w*0.4, cy, cx - w/2, cy + h/2 - 50);
+    ctx.lineTo(cx, cy + h/2);
+    ctx.lineTo(cx + w/2, cy + h/2 - 50);
+    ctx.quadraticCurveTo(cx + w*0.4, cy, cx + w*0.15, cy - h/2 + knotH);
+    ctx.closePath();
+}
+
+function drawTieOverlay(ctx) {
+    const cx = canvas.width/2 + state.tieX;
+    const cy = canvas.height/2 + state.tieY;
+
+    // 黑色遮罩
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+
+    // 挖出可视区域
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    tiePath(ctx, cx, cy, state.tieW, state.tieH);
+    ctx.fill();
+    ctx.restore();
+
+    // 描边
+    ctx.strokeStyle = '#6c5ce7';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    tiePath(ctx, cx, cy, state.tieW, state.tieH);
+    ctx.stroke();
+}
+
+// 预览功能
+function previewTie() {
+    // 1. 临时关闭编辑框，绘制纯净图
+    const prevTie = state.isTie;
+    state.isTie = false;
+    draw();
+    
+    // 2. 备份平铺纹理
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = canvas.width;
+    texCanvas.height = canvas.height;
+    texCanvas.getContext('2d').drawImage(canvas, 0, 0);
+
+    // 3. 恢复编辑状态并清空主画布准备合成
+    state.isTie = prevTie;
+    ctx.clearRect(0,0,canvas.width, canvas.height);
+    
+    const cx = canvas.width/2 + state.tieX;
+    const cy = canvas.height/2 + state.tieY;
+
+    ctx.save();
+    // 绘制阴影
+    tiePath(ctx, cx, cy, state.tieW, state.tieH);
+    ctx.shadowColor = 'rgba(0,0,0,0.5)';
+    ctx.shadowBlur = 30;
+    ctx.shadowOffsetY = 15;
+    ctx.fillStyle = 'black';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+
+    // 裁切领带形状
+    ctx.clip();
+    
+    // 填入纹理
+    ctx.drawImage(texCanvas, 0, 0);
+
+    // 添加立体光感 (Multiply模式)
+    const grad = ctx.createLinearGradient(cx - state.tieW/2, cy, cx + state.tieW/2, cy);
+    grad.addColorStop(0, 'rgba(0,0,0,0.5)');
+    grad.addColorStop(0.3, 'rgba(255,255,255,0.1)');
+    grad.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.1)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.5)');
+    ctx.fillStyle = grad;
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillRect(0,0,canvas.width, canvas.height);
+    
+    ctx.restore();
+
+    // 4. 显示弹窗
+    const dataUrl = canvas.toDataURL();
+    document.getElementById('previewImg').src = dataUrl;
+    document.getElementById('previewModal').style.display = 'flex';
+
+    // 5. 恢复画布显示
+    draw(); 
+}
+
+function downloadPreview() {
+    const link = document.createElement('a');
+    link.download = 'tie_design.png';
+    link.href = document.getElementById('previewImg').src;
+    link.click();
+}
+
+function closePreview() {
+    document.getElementById('previewModal').style.display = 'none';
+}
+
+function savePattern() {
+    state.isTie = false;
+    draw();
+    const link = document.createElement('a');
+    link.download = 'pattern_design.png';
+    link.href = canvas.toDataURL();
+    link.click();
+}
+
+// ================= 辅助逻辑 =================
+
+// 智能间距防重叠
+function updateGapLimit() {
+    const rad = state.angle * Math.PI / 180;
+    // 旋转后的外接正方形边长
+    const bound = state.tileSize * (Math.abs(Math.sin(rad)) + Math.abs(Math.cos(rad)));
+    const minGap = Math.ceil(bound - state.tileSize);
+    
+    const el = document.getElementById('gap');
+    el.min = minGap;
+    
+    if(state.gap < minGap) {
+        state.gap = minGap;
+        document.getElementById('v-gap').innerText = minGap;
+    }
+}
+
+// 绑定事件
+function init() {
+    const inputs = ['angle','tileSize','gap','strWidth','strGap','strAngle','bgScale','tieW','tieH'];
+    inputs.forEach(id => {
+        document.getElementById(id).addEventListener('input', e => {
+            state[id] = parseFloat(e.target.value);
+            if(document.getElementById('v-'+id)) document.getElementById('v-'+id).innerText = e.target.value;
+            if(id === 'angle' || id === 'tileSize') updateGapLimit();
+            draw();
+        });
+    });
+
+    ['bgColor','strColor'].forEach(id => {
+        document.getElementById(id).addEventListener('input', e => {
+            state[id] = e.target.value;
+            draw();
+        });
+    });
+
+    // 文件上传
+    const bindFile = (id, img) => {
+        document.getElementById(id).addEventListener('change', e => {
+            if(e.target.files[0]) {
+                const r = new FileReader();
+                r.onload = evt => {
+                    img.src = evt.target.result;
+                    img.onload = draw;
+                    if(id === 'bgFile') setMode('image');
+                };
+                r.readAsDataURL(e.target.files[0]);
+            }
+        });
+    };
+    bindFile('file1', state.img1);
+    bindFile('file2', state.img2);
+    bindFile('bgFile', state.bgTex);
+
+    // 拖拽逻辑
+    canvas.addEventListener('mousedown', () => state.dragging = true);
+    window.addEventListener('mouseup', () => state.dragging = false);
+    window.addEventListener('mousemove', e => {
+        if(state.dragging && state.isTie) {
+            state.tieX += e.movementX;
+            state.tieY += e.movementY;
+            draw();
+        }
+    });
+
+    updateGapLimit();
+    draw();
+}
+
+function setMode(mode) {
+    state.bgMode = mode;
+    document.querySelectorAll('.btn-group .btn').forEach(b => b.classList.remove('active'));
+    event.target.classList.add('active');
+    ['solid','stripes','image'].forEach(m => document.getElementById('c-'+m).style.display = (m===mode)?'block':'none');
+    draw();
+}
+
+function toggleTie(show) {
+    state.isTie = show;
+    document.getElementById('btnEnterTie').style.display = show ? 'none' : 'block';
+    document.getElementById('tiePanel').style.display = show ? 'block' : 'none';
+    draw();
+}
+
+init();
+</script>
+</body>
+</html>

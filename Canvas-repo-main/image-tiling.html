@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        canvas { border: 1px solid #ccc; }
+        .controls { margin: 10px 0; }
+        .control-group { margin: 10px 0; }
+        .button-group {
+            margin: 10px 0;
+        }
+        .button-group button {
+            padding: 8px 16px;
+            margin-right: 10px;
+            cursor: pointer;
+        }
+        #canvas-container {
+            position: relative;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <div class="control-group">
+            <h3>图案控制</h3>
+            间距：<input type="range" id="gap" min="0" max="50" value="10">
+            角度：<input type="range" id="angle" min="0" max="360" value="0">
+            图片尺寸：<input type="range" id="tileSize" min="50" max="200" value="100">
+            画布旋转：<input type="range" id="canvasRotation" min="0" max="360" value="0">
+            画布宽度：<input type="range" id="canvasWidth" min="500" max="2000" value="1000">
+            画布高度：<input type="range" id="canvasHeight" min="500" max="2000" value="1000">
+            行数：<input type="range" id="rows" min="1" max="20" value="10">
+            列数：<input type="range" id="cols" min="1" max="20" value="10">
+        </div>
+        <div class="control-group" id="tie-controls" style="display: none;">
+            <h3>领带样式控制</h3>
+            <div>
+                <h4>形状</h4>
+                领带宽度：<input type="range" id="tieWidth" min="100" max="500" value="200">
+                领带长度：<input type="range" id="tieLength" min="300" max="1000" value="600">
+                背景颜色：<input type="color" id="backgroundColor" value="#ffffff">
+            </div>
+            <div>
+                <h4>条纹</h4>
+                条纹间距：<input type="range" id="stripeGap" min="20" max="200" value="50">
+                条纹角度：<input type="range" id="stripeAngle" min="0" max="89" value="45">
+                条纹颜色：<input type="color" id="stripeColor" value="#808080">
+                条纹透明度：<input type="range" id="stripeOpacity" min="0" max="100" value="50">
+            </div>
+        </div>
+        <div class="button-group">
+            <button id="startCrop">开始裁剪</button>
+            <button id="confirmCrop" style="display: none;">确认裁剪</button>
+            <button id="cancelCrop" style="display: none;">取消裁剪</button>
+        </div>
+    </div>
+    <div id="canvas-container">
+        <canvas id="canvas"></canvas>
+    </div>
+
+<script>
+const config = {
+    imageUrl1: "src/image/凤鸟纹3.png",   
+    imageUrl2: "src/image/八角花4.png",   
+    tileSize: 100,                 
+    rows: 10,                      
+    cols: 10,                      
+    gap: 10,                       
+    angle: 0,                      
+    canvasRotation: 0,             
+    canvasWidth: 1000,             
+    canvasHeight: 1000,
+    // 领带样式配置
+    tieWidth: 200,
+    tieLength: 600,
+    tieX: 0,
+    tieY: 0,
+    stripeGap: 50,
+    stripeAngle: 45,
+    stripeColor: '#808080',
+    stripeOpacity: 50,
+    isDragging: false,
+    isCropping: false,
+    croppedImageData: null,
+    backgroundColor: '#ffffff',
+};
+
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let img1 = new Image();
+let img2 = new Image();
+let imagesLoaded = 0;
+
+function calculateCanvasSize() {
+    canvas.width = config.canvasWidth;
+    canvas.height = config.canvasHeight;
+}
+
+function drawTie() {
+    if (!config.isCropping) return;
+    
+    ctx.save();
+    
+    // 移动到鼠标拖动位置
+    ctx.translate(config.tieX + canvas.width/2, config.tieY + canvas.height/2);
+    
+    // 创建领带形状
+    ctx.beginPath();
+    const topWidth = config.tieWidth * 0.8;
+    const bottomWidth = config.tieWidth;
+    const height = config.tieLength;
+    
+    // 绘制领带轮廓
+    ctx.moveTo(-topWidth/2, -height/2);
+    ctx.lineTo(topWidth/2, -height/2);
+    ctx.lineTo(bottomWidth/2, height/2);
+    ctx.lineTo(-bottomWidth/2, height/2);
+    ctx.closePath();
+    
+    // 创建条纹图案
+    const angleRad = config.stripeAngle * Math.PI / 180;
+    const stripeWidth = config.stripeGap;
+    const diagonal = Math.sqrt(canvas.width * canvas.width + canvas.height * canvas.height);
+    const numStripes = Math.ceil(diagonal / stripeWidth) * 2;
+    
+    // 保存当前路径作为裁剪区域
+    ctx.save();
+    ctx.clip();
+    
+    // 绘制条纹
+    ctx.rotate(angleRad);
+    const opacity = config.stripeOpacity / 100;
+    ctx.fillStyle = `rgba(${hexToRgb(config.stripeColor).join(',')},${opacity})`;
+    
+    for(let i = -numStripes; i < numStripes; i += 2) {
+        ctx.fillRect(i * stripeWidth - diagonal/2, -diagonal, stripeWidth, diagonal * 2);
+    }
+    
+    ctx.restore();
+    
+    // 绘制边框
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    ctx.restore();
+}
+
+// 辅助函数：将十六进制颜色转换为RGB数组
+function hexToRgb(hex) {
+    const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return result ? [
+        parseInt(result[1], 16),
+        parseInt(result[2], 16),
+        parseInt(result[3], 16)
+    ] : [0, 0, 0];
+}
+
+function drawTiles() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    if (config.croppedImageData) {
+        ctx.putImageData(config.croppedImageData, 0, 0);
+        return;
+    }
+    
+    ctx.save();
+    ctx.translate(canvas.width/2, canvas.height/2);
+    ctx.rotate(config.canvasRotation * Math.PI / 180);
+    ctx.translate(-canvas.width/2, -canvas.height/2);
+    
+    const totalWidth = (config.tileSize + config.gap) * config.cols - config.gap;
+    const totalHeight = (config.tileSize + config.gap) * config.rows - config.gap;
+    
+    const startX = (canvas.width - totalWidth) / 2;
+    const startY = (canvas.height - totalHeight) / 2;
+    
+    for(let row = 0; row < config.rows; row++) {
+        for(let col = 0; col < config.cols; col++) {
+            const x = startX + col * (config.tileSize + config.gap);
+            const y = startY + row * (config.tileSize + config.gap);
+            
+            const currentImg = (row + col) % 2 === 0 ? img1 : img2;
+            
+            ctx.save();
+            ctx.translate(x + config.tileSize/2, y + config.tileSize/2);
+            ctx.rotate(config.angle * Math.PI / 180);
+            
+            ctx.drawImage(
+                currentImg,
+                -config.tileSize/2, 
+                -config.tileSize/2,
+                config.tileSize,
+                config.tileSize
+            );
+            
+            ctx.restore();
+        }
+    }
+    
+    ctx.restore();
+    
+    drawTie();
+}
+
+// 鼠标事件处理
+function handleMouseDown(e) {
+    if (!config.isCropping) return;
+    
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left - canvas.width/2;
+    const y = e.clientY - rect.top - canvas.height/2;
+    
+    // 检查是否点击在领带区域内
+    if (isInsideTie(x - config.tieX, y - config.tieY)) {
+        config.isDragging = true;
+        canvas.style.cursor = 'move';
+    }
+}
+
+function handleMouseMove(e) {
+    if (!config.isDragging) return;
+    
+    const rect = canvas.getBoundingClientRect();
+    const x = e.clientX - rect.left - canvas.width/2;
+    const y = e.clientY - rect.top - canvas.height/2;
+    
+    config.tieX = x;
+    config.tieY = y;
+    
+    drawTiles();
+}
+
+function handleMouseUp() {
+    config.isDragging = false;
+    canvas.style.cursor = 'default';
+}
+
+function isInsideTie(x, y) {
+    const topWidth = config.tieWidth * 0.8;
+    const bottomWidth = config.tieWidth;
+    const height = config.tieLength;
+    
+    // 简单的边界框检查
+    return Math.abs(x) < bottomWidth/2 && Math.abs(y) < height/2;
+}
+
+// 裁剪功能
+function startCropping() {
+    config.isCropping = true;
+    config.tieX = 0;
+    config.tieY = 0;
+    document.getElementById('tie-controls').style.display = 'block';
+    document.getElementById('startCrop').style.display = 'none';
+    document.getElementById('confirmCrop').style.display = 'inline';
+    document.getElementById('cancelCrop').style.display = 'inline';
+    drawTiles();
+}
+
+function confirmCropping() {
+    // 创建临时画布进行裁剪
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = canvas.width;
+    tempCanvas.height = canvas.height;
+    const tempCtx = tempCanvas.getContext('2d');
+    
+    // 绘制原始图案
+    tempCtx.drawImage(canvas, 0, 0);
+    
+    // 清空主画布
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    // 绘制领带形状
+    ctx.save();
+    ctx.translate(config.tieX + canvas.width/2, config.tieY + canvas.height/2);
+    
+    // 创建领带形状路径
+    ctx.beginPath();
+    const topWidth = config.tieWidth * 0.8;
+    const bottomWidth = config.tieWidth;
+    const height = config.tieLength;
+    
+    ctx.moveTo(-topWidth/2, -height/2);
+    ctx.lineTo(topWidth/2, -height/2);
+    ctx.lineTo(bottomWidth/2, height/2);
+    ctx.lineTo(-bottomWidth/2, height/2);
+    ctx.closePath();
+    
+    // 先填充背景色
+    ctx.fillStyle = config.backgroundColor;
+    ctx.fill();
+    
+    // 创建条纹图案
+    const angleRad = config.stripeAngle * Math.PI / 180;
+    const stripeWidth = config.stripeGap;
+    const diagonal = Math.sqrt(canvas.width * canvas.width + canvas.height * canvas.height);
+    const numStripes = Math.ceil(diagonal / stripeWidth) * 2;
+    
+    // 保存当前路径作为裁剪区域
+    ctx.save();
+    ctx.clip();
+    
+    // 绘制条纹区域的原始图案
+    ctx.rotate(angleRad);
+    for(let i = -numStripes; i < numStripes; i += 2) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(i * stripeWidth - diagonal/2, -diagonal, stripeWidth, diagonal * 2);
+        ctx.clip();
+        
+        // 重置旋转以正确绘制原始图案
+        ctx.rotate(-angleRad);
+        ctx.translate(-config.tieX - canvas.width/2, -config.tieY - canvas.height/2);
+        ctx.drawImage(tempCanvas, 0, 0);
+        ctx.restore();
+    }
+    
+    ctx.restore();
+    
+    // 绘制边框
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    
+    ctx.restore();
+    
+    // 保存裁剪后的状态
+    config.croppedImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    
+    // 重置状态
+    config.isCropping = false;
+    document.getElementById('tie-controls').style.display = 'none';
+    document.getElementById('startCrop').style.display = 'inline';
+    document.getElementById('confirmCrop').style.display = 'none';
+    document.getElementById('cancelCrop').style.display = 'none';
+}
+
+function cancelCropping() {
+    config.isCropping = false;
+    document.getElementById('tie-controls').style.display = 'none';
+    document.getElementById('startCrop').style.display = 'inline';
+    document.getElementById('confirmCrop').style.display = 'none';
+    document.getElementById('cancelCrop').style.display = 'none';
+    drawTiles();
+}
+
+// 事件监听
+canvas.addEventListener('mousedown', handleMouseDown);
+canvas.addEventListener('mousemove', handleMouseMove);
+canvas.addEventListener('mouseup', handleMouseUp);
+canvas.addEventListener('mouseleave', handleMouseUp);
+
+document.getElementById('startCrop').addEventListener('click', startCropping);
+document.getElementById('confirmCrop').addEventListener('click', confirmCropping);
+document.getElementById('cancelCrop').addEventListener('click', cancelCropping);
+
+// 其他控件事件监听
+document.getElementById('gap').addEventListener('input', e => {
+    config.gap = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('angle').addEventListener('input', e => {
+    config.angle = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('tileSize').addEventListener('input', e => {
+    config.tileSize = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('canvasRotation').addEventListener('input', e => {
+    config.canvasRotation = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('canvasWidth').addEventListener('input', e => {
+    config.canvasWidth = parseInt(e.target.value);
+    calculateCanvasSize();
+    drawTiles();
+});
+
+document.getElementById('canvasHeight').addEventListener('input', e => {
+    config.canvasHeight = parseInt(e.target.value);
+    calculateCanvasSize();
+    drawTiles();
+});
+
+document.getElementById('rows').addEventListener('input', e => {
+    config.rows = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('cols').addEventListener('input', e => {
+    config.cols = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('tieWidth').addEventListener('input', e => {
+    config.tieWidth = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('tieLength').addEventListener('input', e => {
+    config.tieLength = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('stripeGap').addEventListener('input', e => {
+    config.stripeGap = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('stripeAngle').addEventListener('input', e => {
+    config.stripeAngle = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('stripeColor').addEventListener('input', e => {
+    config.stripeColor = e.target.value;
+    drawTiles();
+});
+
+document.getElementById('stripeOpacity').addEventListener('input', e => {
+    config.stripeOpacity = parseInt(e.target.value);
+    drawTiles();
+});
+
+document.getElementById('backgroundColor').addEventListener('input', e => {
+    config.backgroundColor = e.target.value;
+    drawTiles();
+});
+
+function checkAllImagesLoaded() {
+    imagesLoaded++;
+    if (imagesLoaded === 2) {
+        calculateCanvasSize();
+        drawTiles();
+    }
+}
+
+img1.onload = checkAllImagesLoaded;
+img2.onload = checkAllImagesLoaded;
+
+img1.src = config.imageUrl1;
+img2.src = config.imageUrl2;
+</script>
+</body>
+</html>
